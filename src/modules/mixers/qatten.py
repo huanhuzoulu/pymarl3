@@ -32,15 +32,24 @@ class QattenMixer(nn.Module):
             self.key_embedding_layers.append(nn.Linear(self.u_dim, self.n_key_embedding_layer1))
 
 
-        self.scaled_product_value = np.sqrt(args.n_query_embedding_layer2)
+        # 改进1: 将固定的缩放因子改为可学习参数
+        self.scaling_factor = nn.Parameter(th.tensor(np.sqrt(args.n_query_embedding_layer2), dtype=th.float32))
 
-        self.head_embedding_layer = nn.Sequential(nn.Linear(self.state_dim, self.n_head_embedding_layer1),
-                                                  nn.ReLU(),
-                                                  nn.Linear(self.n_head_embedding_layer1, self.n_head_embedding_layer2))
+        # 改进2: 在head embedding layer中添加dropout和layer norm
+        self.head_embedding_layer = nn.Sequential(
+            nn.Linear(self.state_dim, self.n_head_embedding_layer1),
+            nn.ReLU(),
+            nn.Dropout(0.1),
+            nn.Linear(self.n_head_embedding_layer1, self.n_head_embedding_layer2),
+            nn.LayerNorm(self.n_head_embedding_layer2)  # 添加LayerNorm稳定训练
+        )
         
-        self.constrant_value_layer = nn.Sequential(nn.Linear(self.state_dim, self.n_constrant_value),
-                                                  nn.ReLU(),
-                                                  nn.Linear(self.n_constrant_value, 1))
+        self.constrant_value_layer = nn.Sequential(
+            nn.Linear(self.state_dim, self.n_constrant_value),
+            nn.ReLU(),
+            nn.Dropout(0.1),  # 添加dropout
+            nn.Linear(self.n_constrant_value, 1)
+        )
 
 
     def forward(self, agent_qs, states):
@@ -60,8 +69,8 @@ class QattenMixer(nn.Module):
             u_embedding = u_embedding.reshape(-1, self.n_agents, self.n_key_embedding_layer1)
             u_embedding = u_embedding.permute(0, 2, 1)
 
-            # shape: [-1, 1, n_agent]
-            raw_lambda = th.matmul(state_embedding, u_embedding) / self.scaled_product_value
+            # 改进1: 使用可学习的缩放因子替代固定的scaled_product_value
+            raw_lambda = th.matmul(state_embedding, u_embedding) / th.abs(self.scaling_factor)
             q_lambda = F.softmax(raw_lambda, dim=-1)
 
             q_lambda_list.append(q_lambda)
@@ -75,7 +84,7 @@ class QattenMixer(nn.Module):
         # shape: [-1, 1, n_attention_head]
         q_h = th.matmul(agent_qs, q_lambda_list)
 
-        if self.args.type == 'weighted':
+        if self.args.weighted_head == True:
             # shape: [-1, n_attention_head, 1]
             w_h = th.abs(self.head_embedding_layer(states))
             w_h = w_h.reshape(-1, self.n_head_embedding_layer2, 1)

@@ -141,11 +141,6 @@ class EpisodeRunner:
         self.logger.log_stat(prefix + "return_std", np.std(returns), self.t_env)
         returns.clear()
 
-        for k, v in stats.items():
-            if k != "n_episodes":
-                self.logger.log_stat(prefix + k + "_mean", v / stats["n_episodes"], self.t_env)
-        stats.clear()
-
         # 在evaluate模式下，记录test_nepisode回合的胜率情况
         if self.args.evaluate and prefix == "test_":
             # 记录胜率信息
@@ -153,3 +148,11 @@ class EpisodeRunner:
                 win_rate = stats["battle_won"] / stats["n_episodes"]
                 self.logger.log_stat(prefix + "win_rate", win_rate, self.t_env)
                 print(f"Evaluate mode - Win Rate over {stats['n_episodes']} episodes: {win_rate:.3f}")      
+
+
+        for k, v in stats.items():
+            if k != "n_episodes":
+                self.logger.log_stat(prefix + k + "_mean", v / stats["n_episodes"], self.t_env)
+        stats.clear()
+
+

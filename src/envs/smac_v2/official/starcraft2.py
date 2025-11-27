@@ -999,8 +999,10 @@ class StarCraft2Env(MultiAgentEnv):
 
         if self.reward_only_positive:
             reward = max(delta_enemy + delta_deaths, 0)  # shield regeneration
+            # reward = max(delta_deaths, 0)  # shield regeneration            
         else:
             reward = delta_enemy + delta_deaths - delta_ally
+            # reward = delta_deaths
 
         return reward
 

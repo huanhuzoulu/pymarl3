@@ -60,6 +60,13 @@ class NQLearner:
         self.device = th.device('cuda' if args.use_cuda else 'cpu')
         self.params = list(mac.parameters())
 
+        # 添加 td_lambda 相关参数
+        self.max_td_lambda = 0.6  # 最大值
+        self.min_td_lambda = 0.1  # 最小值
+        self.td_lambda = self.max_td_lambda  # 当前值
+        # self.total_training_steps = getattr(args, 't_max', 10050000)  # 总训练步数
+        # self.current_training_step = 0  # 当前训练步数
+
         if args.mixer == "qatten":
             self.mixer = QattenMixer(args)
         elif args.mixer == "vdn":
@@ -98,6 +105,9 @@ class NQLearner:
         start_time = time.time()
         if self.args.use_cuda and str(self.mac.get_device()) == "cpu":
             self.mac.cuda()
+
+        # 更新当前训练步数
+        # self.current_training_step = t_env
 
         # Get the relevant quantities
         rewards = batch["reward"][:, :-1]
@@ -147,12 +157,12 @@ class NQLearner:
                 targets = self.pool.apply_async(
                     calculate_n_step_td_target,
                     (self.target_mixer, target_max_qvals, batch, rewards, terminated, mask, self.args.gamma,
-                     self.args.td_lambda, True, self.args.thread_num, False, None)
+                     self.td_lambda, True, self.args.thread_num, False, None)  # 使用动态 td_lambda
                 )
             else:
                 targets = calculate_n_step_td_target(
                     self.target_mixer, target_max_qvals, batch, rewards, terminated, mask, self.args.gamma,
-                    self.args.td_lambda
+                    self.td_lambda  # 使用动态 td_lambda
                 )
 
         # Set mixing net to training mode
@@ -198,6 +208,7 @@ class NQLearner:
             self.logger.log_stat("td_error_abs", td_error_abs, t_env)
             self.logger.log_stat("q_taken_mean", q_taken_mean, t_env)
             self.logger.log_stat("target_mean", target_mean, t_env)
+            # self.logger.log_stat("td_lambda", self.td_lambda, t_env)  # 记录当前 td_lambda 值
             self.log_stats_t = t_env
 
     def _update_targets(self):
@@ -205,6 +216,12 @@ class NQLearner:
         if self.mixer is not None:
             self.target_mixer.load_state_dict(self.mixer.state_dict())
         self.logger.console_logger.info("Updated target network")
+        
+        # # 根据当前训练进度比例更新 td_lambda
+        # progress_ratio = min(1.0, self.current_training_step / self.total_training_steps)
+        # # 线性衰减: 从 max_td_lambda 到 min_td_lambda
+        # self.td_lambda = self.max_td_lambda - (self.max_td_lambda - self.min_td_lambda) * progress_ratio
+        # self.logger.console_logger.info(f"Updated td_lambda to {self.td_lambda:.4f} at training step {self.current_training_step}")
 
     def cuda(self):
         self.mac.cuda()
